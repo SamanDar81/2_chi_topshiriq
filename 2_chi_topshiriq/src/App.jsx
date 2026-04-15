@@ -3,34 +3,41 @@ import {
   useAccount, 
   useReadContract, 
   useWriteContract, 
-  useWaitForTransactionReceipt 
+  useWaitForTransactionReceipt,
+  useConfig
 } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import SimpleStorageABI from './abi/SimpleStorage.json';
+import { formatUnits } from 'viem';
 
-const CONTRACT_ADDRESS = '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512';
+// ABI for SimpleStorage
+const CONTRACT_ABI = [
+  {"inputs":[],"name":"getValue","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+  {"inputs":[{"internalType":"uint256","name":"_value","type":"uint256"}],"name":"setValue","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"anonymous":false,"inputs":[{"indexed":false,"internalType":"uint256","name":"newValue","type":"uint256"}],"name":"ValueChanged","type":"event"}
+];
+
+const CONTRACT_ADDRESS = '0x6e99999999999999999999999999999999999999'; // Placeholder or User's actual contract
 
 function App() {
   const { address, isConnected } = useAccount();
   const [inputValue, setInputValue] = useState('');
   
-  const { 
-    data: storedValue, 
-    isPending: isReadPending, 
-    refetch 
-  } = useReadContract({
+  // Read current value
+  const { data: contractValue, refetch: refetchValue, isLoading: isReading } = useReadContract({
     address: CONTRACT_ADDRESS,
-    abi: SimpleStorageABI.abi,
+    abi: CONTRACT_ABI,
     functionName: 'getValue',
   });
 
+  // Write function
   const { 
     data: hash, 
+    writeContract, 
     isPending: isWritePending, 
-    error: writeError, 
-    writeContract 
+    error: writeError 
   } = useWriteContract();
 
+  // Transaction status
   const { 
     isLoading: isConfirming, 
     isSuccess: isConfirmed,
@@ -39,19 +46,20 @@ function App() {
     hash,
   });
 
+  // Refetch when confirmed
   useEffect(() => {
     if (isConfirmed) {
-      refetch();
+      refetchValue();
     }
-  }, [isConfirmed, refetch]);
+  }, [isConfirmed, refetchValue]);
 
-  const handleUpdate = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     if (!inputValue) return;
-
+    
     writeContract({
       address: CONTRACT_ADDRESS,
-      abi: SimpleStorageABI.abi,
+      abi: CONTRACT_ABI,
       functionName: 'setValue',
       args: [BigInt(inputValue)],
     });
@@ -59,87 +67,69 @@ function App() {
 
   return (
     <div className="app-container">
-      <header className="header">
-        <div className="logo" id="dapp-logo">DApp 2.0</div>
+      <nav className="nav">
+        <div className="brand">DApp v2.0</div>
         <ConnectButton />
-      </header>
+      </nav>
 
-      <main>
-        <div className="glass-panel" id="main-panel">
-          <h1>Smart Contract Interaction</h1>
-          <p className="text-muted">
-            Connect your wallet to read and write data to the Sepolia testnet.
-          </p>
+      <main className="hero">
+        <div className="glass-card main-card">
+          <div className="card-header">
+            <h1>Blockchain Storage</h1>
+            <p>Interacting with Smart Contract on Sepolia</p>
+          </div>
 
-          <div className="grid">
-            <div className="interaction-area" id="read-section">
-              <h2>Current Stored Value</h2>
-              <div className="value-display" id="value-display">
-                {isReadPending ? '...' : storedValue?.toString() || '0'}
-              </div>
-              <p className="text-muted">Value fetched directly from the SimpleStorage contract.</p>
-            </div>
-
-            <div className="interaction-area" id="write-section">
-              <h2>Update Value</h2>
-              <form onSubmit={handleUpdate} id="update-form">
-                <div className="input-group">
-                  <label htmlFor="newValue-input">Enter New Numeric Value</label>
-                  <input
-                    id="newValue-input"
-                    type="number"
-                    placeholder="e.g. 42"
-                    value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
-                    disabled={!isConnected || isWritePending || isConfirming}
-                  />
-                </div>
-                
-                <button 
-                  id="submit-btn"
-                  type="submit" 
-                  className="btn-primary" 
-                  disabled={!isConnected || !inputValue || isWritePending || isConfirming}
-                >
-                  {isWritePending ? (
-                    <><span className="spinner"></span> Confirm in Wallet...</>
-                  ) : isConfirming ? (
-                    <><span className="spinner"></span> Processing...</>
-                  ) : (
-                    'Update Blockchain Data'
-                  )}
-                </button>
-              </form>
-
-              <div className="status-container" id="status-container">
-                {isConfirming && (
-                  <div className="status-badge status-pending" id="pending-badge">
-                    <span className="spinner"></span> Transaction is pending on-chain...
-                  </div>
-                )}
-                {isConfirmed && (
-                  <div className="status-badge status-success" id="success-badge">
-                    ✅ Success! Data successfully updated.
-                  </div>
-                )}
-                {(writeError || confirmError) && (
-                  <div className="status-badge status-error" id="error-badge">
-                    ❌ Error: {writeError?.shortMessage || confirmError?.message || 'Transaction failed'}
-                  </div>
-                )}
-              </div>
+          <div className="value-display">
+            <span className="label">Current Stored Value:</span>
+            <div className="value">
+              {isReading ? <div className="skeleton-text"></div> : (contractValue?.toString() || '0')}
             </div>
           </div>
+
+          <form onSubmit={handleSubmit} className="action-form">
+            <div className="input-field">
+              <input 
+                type="number" 
+                placeholder="Enter new value..."
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                disabled={!isConnected || isWritePending || isConfirming}
+              />
+            </div>
+            
+            <button 
+              type="submit" 
+              className="btn-submit"
+              disabled={!isConnected || !inputValue || isWritePending || isConfirming}
+            >
+              {isWritePending ? 'Waiting for wallet...' : (isConfirming ? 'Processing...' : 'Update Data')}
+            </button>
+          </form>
+
+          <footer className="status-footer">
+            {isConfirming && (
+              <div className="alert alert-pending">
+                <div className="spinner-small"></div>
+                Transaction pending... <a href={`https://sepolia.etherscan.io/tx/${hash}`} target="_blank" rel="noreferrer">View on Explorer</a>
+              </div>
+            )}
+            
+            {isConfirmed && (
+              <div className="alert alert-success">
+                ✅ Transaction confirmed successfully!
+              </div>
+            )}
+
+            {(writeError || confirmError) && (
+              <div className="alert alert-error">
+                ❌ {writeError?.shortMessage || confirmError?.message || 'Something went wrong'}
+              </div>
+            )}
+            
+            {!isConnected && <p className="connect-prompt">Connect your wallet to start interacting</p>}
+          </footer>
         </div>
       </main>
-
-      {!isConnected && (
-        <div style={{ marginTop: '2rem' }}>
-          <p className="status-badge status-pending" id="connect-warning" style={{ fontSize: '1rem' }}>
-            ⚠️ Please connect your wallet to interact with the contract.
-          </p>
-        </div>
-      )}
     </div>
   );
 }
